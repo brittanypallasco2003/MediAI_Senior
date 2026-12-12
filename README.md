@@ -41,6 +41,8 @@ git submodule update --init --recursive
 git submodule foreach 'git checkout dev && git pull'
 ```
 
+> Si el `dev` de un hijo va por delante del commit que registra el padre, `git status` mostrará `modified: frontend (new commits)`. Es normal. **No hagas commit de eso directo en `dev`**: para actualizar los punteros sigue la sección 5 (rama + PR).
+
 ### Configuración recomendada (una sola vez por máquina)
 
 ```bash
@@ -54,18 +56,15 @@ git config --global push.recurseSubmodules check
 git config --global status.submoduleSummary true
 ```
 
-### Hacer que los submódulos sigan `dev` (una sola vez, en la rama `dev` del padre)
+### Los submódulos siguen `dev`
 
-`git submodule update --remote` trae el último commit de la rama indicada en `.gitmodules`. Para que en `dev` traiga el `dev` de cada hijo:
+`git submodule update --remote` trae el último commit de la rama indicada en `.gitmodules`. Ya está configurado `branch = dev` en ambos submódulos, así que `--remote` trae el `dev` de cada hijo. Puedes comprobarlo con:
 
 ```bash
-git checkout dev
-git submodule set-branch --branch dev frontend
-git submodule set-branch --branch dev backend
-git add .gitmodules
-git commit -m "chore: submódulos siguen la rama dev"
-git push
+git config -f .gitmodules --get-regexp branch
 ```
+
+Si agregas un submódulo nuevo, configúralo igual (ver sección 2).
 
 ---
 
@@ -188,6 +187,8 @@ git push -u origin feature/nombre-funcionalidad
 
 Todos los PR de funcionalidades van hacia **`dev`**, no hacia `main`.
 
+> ⚠️ En GitHub, un PR nuevo apunta por defecto a `main` (la rama por defecto). **Cambia la base a `dev`** al crear cada PR, tanto en el padre como en los submódulos. Con la CLI: `gh pr create --base dev`.
+
 1. Abre y fusiona primero los **PR de los submódulos** (`feature/...` → `dev` en Frontend/Backend).
 2. Actualiza el padre para que apunte al `dev` ya fusionado de cada hijo:
 
@@ -212,23 +213,24 @@ git checkout dev && git pull
 git submodule update --init --recursive
 git branch -d feature/nombre-funcionalidad
 git submodule foreach 'git checkout dev && git pull && git branch -d feature/nombre-funcionalidad || true'
+
+# Borrar la rama remota (si GitHub no la borró al fusionar el PR)
+git push origin --delete feature/nombre-funcionalidad
+git submodule foreach 'git push origin --delete feature/nombre-funcionalidad || true'
 ```
+
+> Si el PR se fusionó con *squash* o *rebase*, `git branch -d` falla con `not fully merged` (el `|| true` oculta el error y la rama queda). Comprueba que el PR esté fusionado y bórrala con `git branch -D feature/nombre-funcionalidad`.
 
 ### Publicar una versión estable (`dev` → `main`)
 
 Solo cuando `dev` esté probado. Sigue el mismo orden: primero los hijos y luego el padre.
 
-1. En cada submódulo, PR `dev` → `main` y fusionar.
-2. En el padre, PR `dev` → `main` y fusionar.
-3. En `main` del padre, apuntar los submódulos a su `main`:
+1. En cada submódulo, PR `dev` → `main` y fusionar con **merge commit** (no *squash* ni *rebase*).
+2. En el padre, PR `dev` → `main` y fusionar con **merge commit**.
 
-   ```bash
-   git checkout main && git pull
-   git submodule foreach 'git fetch origin && git checkout origin/main'
-   git add frontend backend
-   git commit -m "chore: apuntar submódulos a main"
-   git push
-   ```
+No hace falta ningún commit directo en `main`. Con *merge commit*, los commits de `dev` a los que apunta el padre quedan dentro del historial de `main` de cada hijo, así que `main` del padre apunta a commits válidos.
+
+> Recomendado: en GitHub (*Settings → Branches*), proteger `main` y `dev` en los tres repositorios para que solo acepten cambios por PR.
 
 ---
 
@@ -246,13 +248,18 @@ git submodule update --init --recursive
 
 ### Llevar los submódulos al último commit de `dev`
 
+Como todo cambio en `dev` entra por PR, hazlo en una rama:
+
 ```bash
-git checkout dev
-git submodule update --remote --merge     # requiere que .gitmodules tenga branch = dev (ver sección 1)
+git checkout dev && git pull
+git checkout -b chore/actualizar-submodulos
+git submodule update --remote            # usa branch = dev de .gitmodules (ver sección 1)
 git add frontend backend
 git commit -m "chore: actualizar submódulos"
-git push
+git push -u origin chore/actualizar-submodulos
 ```
+
+Luego abre el PR `chore/actualizar-submodulos` → `dev`.
 
 ### Traer lo último de `dev` a tu rama de funcionalidad
 

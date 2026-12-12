@@ -1,8 +1,8 @@
 [submodule "frontend"]
 	path = frontend
 	url = https://github.com/brittanypallasco2003/MediAI_Senior_Frontend.git
-	branch = main
+	branch = dev
 [submodule "backend"]
 	path = backend
 	url = https://github.com/brittanypallasco2003/MediAI_Senior_Backend.git
-	branch = main
+	branch = dev
