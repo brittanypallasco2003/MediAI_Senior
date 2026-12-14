@@ -1,312 +1,96 @@
-# MediAI_Senior
+# MediAI Senior
 
-Repositorio padre del proyecto MediAI Senior. Agrupa los siguientes repositorios como **submódulos de Git**:
+Aplicación web que ayuda a los adultos mayores a tomar bien sus medicinas. La persona le toma una foto a su receta médica, confirma lo que la aplicación leyó y desde ahí sabe qué le toca y a qué hora, con letra grande, frases cortas y voz.
 
-| Carpeta     | Repositorio                                                                                         | Rama de desarrollo | Rama estable |
-|-------------|-----------------------------------------------------------------------------------------------------|--------------------|--------------|
-| `frontend/` | [MediAI_Senior_Frontend](https://github.com/brittanypallasco2003/MediAI_Senior_Frontend)             | `dev`              | `main`       |
-| `backend/`  | [MediAI_Senior_Backend](https://github.com/brittanypallasco2003/MediAI_Senior_Backend)               | `dev`              | `main`       |
+- **Demo en línea:** https://mediai-senior-frontend.amplify.app
+- **Video:** https://youtu.be/N0AukZRQkdg
 
-> **Concepto clave:** el repo padre **no guarda el código** de los submódulos. Guarda solo **el commit exacto** al que apunta cada submódulo. Cada submódulo es un repositorio independiente con su propio historial, ramas y commits.
+## Cómo está organizado
 
-> ⚠️ **Regla de ramas:** todo trabajo nuevo **siempre parte de `dev`, nunca de `main`**, tanto en el repo padre como en los submódulos (hijos). Las ramas de funcionalidad se crean desde `dev` y sus Pull Requests se fusionan en `dev`. `main` solo recibe cambios desde `dev` cuando se publica una versión estable.
+Este es el **repositorio padre**. No contiene el código de la aplicación: reúne el frontend y el backend como **submódulos de Git** y registra qué commit de cada uno va junto.
 
----
+| Carpeta | Repositorio | Contenido |
+|---|---|---|
+| `frontend/` | [MediAI_Senior_Frontend](https://github.com/brittanypallasco2003/MediAI_Senior_Frontend) | Interfaz web en React |
+| `backend/` | [MediAI_Senior_Backend](https://github.com/brittanypallasco2003/MediAI_Senior_Backend) | API en Java e infraestructura de AWS |
+| `docs/` | Este repositorio | Diagrama de arquitectura |
 
-## 1. Clonar el proyecto
-
-### Clonar con todos los submódulos (recomendado)
+Para descargar todo:
 
 ```bash
 git clone --recurse-submodules https://github.com/brittanypallasco2003/MediAI_Senior.git
-cd MediAI_Senior
 ```
 
-### Si ya clonaste sin `--recurse-submodules`
+Los demás comandos, el manejo de ramas y los problemas frecuentes están en [Instrucciones para trabajar con los submódulos](INSTRUCCIONES_SUBMODULOS.md).
 
-Las carpetas `frontend/` y `backend/` estarán vacías. Para descargarlas:
+## Arquitectura
 
-```bash
-git submodule update --init --recursive
-```
+La aplicación es *serverless*: no hay servidores que administrar. El backend está en la Región `us-east-2` (Ohio).
 
-### Ubicarse en `dev` (padre e hijos)
+![Arquitectura de MediAI Senior en AWS: la app web usa Amplify, Cognito, API Gateway y S3; las funciones Lambda usan Bedrock, Polly, DynamoDB y CloudWatch](docs/arquitectura-aws.png)
 
-Después de clonar, el padre queda en `main` y los submódulos en *detached HEAD*. Cambia todo a `dev`:
+### Recorrido de una receta
 
-```bash
-git checkout dev
-git pull
-git submodule update --init --recursive
-git submodule foreach 'git checkout dev && git pull'
-```
+1. La persona abre la aplicación, publicada en Amplify, e inicia sesión con Cognito.
+2. La aplicación pide a la API un enlace firmado y sube la foto directo a S3.
+3. Lambda toma la foto de S3 y se la envía a Amazon Nova Pro, en Bedrock, que **solo transcribe** lo que está escrito.
+4. El código Java comprueba los datos contra el texto transcrito y prepara las frases. Si la foto no se entiende, pide otra en vez de suponer.
+5. La persona confirma que la lectura es correcta y, si hace falta, dice cuándo es la primera toma. Java calcula las demás horas y la receta queda activa en DynamoDB.
+6. La persona consulta qué le toca y marca cada toma. Polly convierte en audio las frases de cada paso.
 
-> Si el `dev` de un hijo va por delante del commit que registra el padre, `git status` mostrará `modified: frontend (new commits)`. Es normal. **No hagas commit de eso directo en `dev`**: para actualizar los punteros sigue la sección 5 (rama + PR).
+El modelo de inteligencia artificial no calcula horas ni fechas, ni da consejos médicos: los cálculos los hace el código Java con reglas fijas, cubiertas por tests.
 
-### Configuración recomendada (una sola vez por máquina)
+## Backend
 
-```bash
-# Hace que pull, checkout, switch, etc. también actualicen los submódulos
-git config --global submodule.recurse true
+### Servicios de AWS
 
-# Impide hacer push del padre si un submódulo tiene commits que no se han subido
-git config --global push.recurseSubmodules check
+| Servicio | Para qué se usa |
+|---|---|
+| **Amazon API Gateway** | Recibe las peticiones (API HTTP) y valida el token de la sesión |
+| **AWS Lambda** | Ejecuta el código Java en dos funciones: la API y la que asigna el rol a cada cuenta nueva |
+| **Amazon Bedrock** | Amazon Nova Pro transcribe la foto de la receta. Un *guardrail* filtra contenido dañino |
+| **Amazon Polly** | Genera el audio en español |
+| **Amazon DynamoDB** | Guarda las recetas y las tomas |
+| **Amazon S3** | Guarda las fotos durante 7 días y los audios durante 30 días, en un bucket privado |
+| **Amazon Cognito** | Cuentas e inicio de sesión con correo y contraseña |
+| **Amazon CloudWatch** | Guarda los registros de las dos funciones durante 30 días |
+| **AWS CloudFormation** | Crea y actualiza estos servicios a partir del template de AWS SAM |
 
-# Muestra un resumen de los submódulos en git status
-git config --global status.submoduleSummary true
-```
+### Tecnologías
 
-### Los submódulos siguen `dev`
+| Tecnología | Uso |
+|---|---|
+| **Java 25** | Lenguaje del backend, en Lambda con SnapStart para reducir el tiempo de arranque |
+| **Gradle** | Dependencias, compilación y tests |
+| **AWS SAM** | Infraestructura como código, en `template.yml` |
+| **AWS SDK para Java 2.x** | Comunicación con los servicios de AWS |
+| **Jackson** | Lectura y escritura de JSON |
+| **JUnit 5 y DynamoDB Local** | Tests, sin necesidad de una cuenta de AWS |
+| **GitHub Actions** | Tests y despliegue automáticos |
 
-`git submodule update --remote` trae el último commit de la rama indicada en `.gitmodules`. Ya está configurado `branch = dev` en ambos submódulos, así que `--remote` trae el `dev` de cada hijo. Puedes comprobarlo con:
+### Organización del código
 
-```bash
-git config -f .gitmodules --get-regexp branch
-```
+El backend sigue una **arquitectura hexagonal**: las reglas del negocio no dependen de AWS.
 
-Si agregas un submódulo nuevo, configúralo igual (ver sección 2).
+| Capa | Contenido |
+|---|---|
+| `domain/` | Reglas puras: horas de las tomas, vigencia, comparación de medicinas y frases |
+| `application/` | Casos de uso y las interfaces (*puertos*) de lo que necesitan de afuera |
+| `infrastructure/` | Entradas de Lambda y adaptadores de Bedrock, DynamoDB, S3, Polly y Cognito |
 
----
+Las rutas de la API y los pasos para probar y desplegar están en el [README del backend](https://github.com/brittanypallasco2003/MediAI_Senior_Backend#readme).
 
-## 2. Agregar un submódulo nuevo
+## Frontend
 
-Hazlo en una rama creada desde `dev` (ver sección 4) y apuntando a la rama `dev` del hijo:
+Aplicación web en **React 19** con **Vite**. Usa la librería `aws-amplify` para iniciar sesión con Cognito y se publica en **AWS Amplify Hosting**. Incluye ajustes de tamaño de letra, contraste y lectura en voz alta.
 
-```bash
-git submodule add -b dev https://github.com/<usuario>/<repo>.git <carpeta>
-git commit -m "Agregar <carpeta> como submódulo"
-git push
-```
+También funciona con datos de ejemplo, sin conectarse al backend. Los pasos están en el [README del frontend](https://github.com/brittanypallasco2003/MediAI_Senior_Frontend#readme).
 
-- `-b dev` indica qué rama sigue el submódulo. Queda registrado en `.gitmodules`.
-- `<carpeta>` es la ruta donde vivirá el submódulo dentro del padre.
+## Despliegue
 
-Para revisar la configuración:
+Cada submódulo se despliega desde su propio repositorio. Un cambio en este repositorio padre no despliega nada.
 
-```bash
-cat .gitmodules
-git submodule status
-```
-
----
-
-## 3. Comandos de consulta
-
-```bash
-git submodule status                 # commit al que apunta cada submódulo
-git submodule summary                # commits nuevos en submódulos aún no registrados en el padre
-git diff --submodule                 # diferencias del padre mostrando el log de submódulos
-git submodule foreach 'git status -sb'   # estado y rama de cada submódulo
-```
-
-> En `git submodule status`, un `-` al inicio significa que el submódulo no está inicializado. Un `+` significa que su commit no coincide con el que registra el padre.
-
----
-
-## 4. Flujo de trabajo para una nueva funcionalidad
-
-**Reglas:**
-
-- Toda rama nueva **parte de `dev`**, nunca de `main`, en el padre y en los hijos.
-- **Primero se crea la rama en el repo padre y luego en los submódulos**, con el mismo nombre.
-- Luego se hacen los cambios en esa rama, se actualiza el repo hijo (submódulo) y por último se actualiza la rama en el padre.
-
-```
-  1. Rama en el PADRE (desde dev)  ──►  2. Rama en los HIJOS (desde dev)  ──►  3. Cambios + commit + push en el HIJO
-                                                                                          │
-  5. Push de la rama del PADRE  ◄──  4. git add <hijo> + commit en el PADRE  ◄────────────┘
-```
-
-### Paso 1 — Crear la rama en el repo padre (desde `dev`)
-
-```bash
-cd MediAI_Senior
-git checkout dev
-git pull
-git submodule update --init --recursive    # deja los submódulos en el commit que registra dev
-
-git checkout -b feature/nombre-funcionalidad
-```
-
-### Paso 2 — Crear la misma rama en los submódulos (desde `dev`)
-
-Al hacer `update`, los submódulos quedan en **detached HEAD** (sin rama). Antes de editar, ubícate en `dev` actualizado y crea la rama desde ahí.
-
-En un solo submódulo:
-
-```bash
-cd frontend
-git checkout dev
-git pull
-git checkout -b feature/nombre-funcionalidad
-cd ..
-```
-
-O en todos los submódulos a la vez:
-
-```bash
-git submodule foreach 'git checkout dev && git pull && git checkout -b feature/nombre-funcionalidad'
-```
-
-> Crea la rama solo en los submódulos que vas a modificar. Si un submódulo no cambia, déjalo como está.
-
-### Paso 3 — Hacer los cambios y actualizar el repo hijo
-
-Trabaja dentro del submódulo como en cualquier repositorio:
-
-```bash
-cd frontend
-# ... editar archivos ...
-git add .
-git commit -m "feat: descripción del cambio"
-git push -u origin feature/nombre-funcionalidad
-cd ..
-```
-
-Repite lo mismo en `backend/` si también lo modificaste.
-
-### Paso 4 — Registrar los nuevos commits del hijo en la rama del padre
-
-Para el padre, el submódulo "cambió" porque ahora apunta a un commit nuevo:
-
-```bash
-git status                     # verás: modified: frontend (new commits)
-git add frontend backend       # registra el commit actual de cada submódulo
-git commit -m "feat: actualizar submódulos para nombre-funcionalidad"
-```
-
-### Paso 5 — Subir la rama del padre
-
-```bash
-git push -u origin feature/nombre-funcionalidad
-```
-
-> Siempre haz **push del hijo antes que del padre**. Si el padre apunta a un commit que no existe en GitHub, nadie más podrá clonar ese estado. Con `push.recurseSubmodules check` Git te avisa si se te olvida. Con `git push --recurse-submodules=on-demand` subes primero los submódulos y luego el padre en un solo comando.
-
-### Paso 6 — Integrar la funcionalidad en `dev` (Pull Requests)
-
-Todos los PR de funcionalidades van hacia **`dev`**, no hacia `main`.
-
-> ⚠️ En GitHub, un PR nuevo apunta por defecto a `main` (la rama por defecto). **Cambia la base a `dev`** al crear cada PR, tanto en el padre como en los submódulos. Con la CLI: `gh pr create --base dev`.
-
-1. Abre y fusiona primero los **PR de los submódulos** (`feature/...` → `dev` en Frontend/Backend).
-2. Actualiza el padre para que apunte al `dev` ya fusionado de cada hijo:
-
-   ```bash
-   git checkout feature/nombre-funcionalidad
-   git submodule foreach 'git fetch origin && git checkout origin/dev'
-   git add frontend backend
-   git commit -m "chore: apuntar submódulos a dev"
-   git push
-   ```
-
-   (Si ya configuraste los submódulos para seguir `dev`, puedes usar `git submodule update --remote` en lugar del `foreach`.)
-
-3. Abre y fusiona el **PR del padre** (`feature/...` → `dev`).
-
-> Este paso es importante si los PR de los hijos se fusionan con *squash* o *rebase*. En esos casos, el commit de la rama feature no queda en `dev` del hijo, y si se borra la rama, el padre apuntaría a un commit huérfano.
-
-### Paso 7 — Limpiar
-
-```bash
-git checkout dev && git pull
-git submodule update --init --recursive
-git branch -d feature/nombre-funcionalidad
-git submodule foreach 'git checkout dev && git pull && git branch -d feature/nombre-funcionalidad || true'
-
-# Borrar la rama remota (si GitHub no la borró al fusionar el PR)
-git push origin --delete feature/nombre-funcionalidad
-git submodule foreach 'git push origin --delete feature/nombre-funcionalidad || true'
-```
-
-> Si el PR se fusionó con *squash* o *rebase*, `git branch -d` falla con `not fully merged` (el `|| true` oculta el error y la rama queda). Comprueba que el PR esté fusionado y bórrala con `git branch -D feature/nombre-funcionalidad`.
-
-### Publicar una versión estable (`dev` → `main`)
-
-Solo cuando `dev` esté probado. Sigue el mismo orden: primero los hijos y luego el padre.
-
-1. En cada submódulo, PR `dev` → `main` y fusionar con **merge commit** (no *squash* ni *rebase*).
-2. En el padre, PR `dev` → `main` y fusionar con **merge commit**.
-
-No hace falta ningún commit directo en `main`. Con *merge commit*, los commits de `dev` a los que apunta el padre quedan dentro del historial de `main` de cada hijo, así que `main` del padre apunta a commits válidos.
-
-> Recomendado: en GitHub (*Settings → Branches*), proteger `main` y `dev` en los tres repositorios para que solo acepten cambios por PR.
-
----
-
-## 5. Mantener todo actualizado
-
-### Traer cambios del padre (y los commits que registra para cada submódulo)
-
-```bash
-git checkout dev
-git pull
-git submodule update --init --recursive
-```
-
-(Con `submodule.recurse true`, un simple `git pull` ya hace ambas cosas.)
-
-### Llevar los submódulos al último commit de `dev`
-
-Como todo cambio en `dev` entra por PR, hazlo en una rama:
-
-```bash
-git checkout dev && git pull
-git checkout -b chore/actualizar-submodulos
-git submodule update --remote            # usa branch = dev de .gitmodules (ver sección 1)
-git add frontend backend
-git commit -m "chore: actualizar submódulos"
-git push -u origin chore/actualizar-submodulos
-```
-
-Luego abre el PR `chore/actualizar-submodulos` → `dev`.
-
-### Traer lo último de `dev` a tu rama de funcionalidad
-
-```bash
-# En el padre
-git checkout feature/nombre-funcionalidad
-git merge dev
-
-# En cada submódulo que estés modificando
-cd frontend
-git fetch origin
-git merge origin/dev
-cd ..
-```
-
-### Cambiar de rama en el padre
-
-```bash
-git checkout otra-rama
-git submodule update --recursive     # deja cada submódulo en el commit que registra esa rama
-```
-
----
-
-## 6. Problemas frecuentes
-
-| Situación | Solución |
-|-----------|----------|
-| Las carpetas `frontend/` o `backend/` están vacías | `git submodule update --init --recursive` |
-| El submódulo está en *detached HEAD* | Es normal después de `update`. Antes de editar: `git checkout dev` y crea tu rama desde ahí |
-| Creé la rama desde `main` por error | Si aún no hay commits: bórrala y créala de nuevo desde `dev`. Si ya hay commits: `git rebase --onto dev main <rama>` |
-| `git status` muestra `modified: frontend (new commits)` | El hijo tiene commits nuevos. Haz `git add frontend` y commit en el padre |
-| `git status` muestra `modified: frontend (modified content)` | Hay cambios sin commit dentro del submódulo. Haz commit dentro del submódulo |
-| Hice commits en detached HEAD por error | Dentro del submódulo: `git checkout -b <rama-nueva>` para no perderlos |
-| Otra persona no ve mis cambios del submódulo | Falta el `git push` dentro del submódulo o el `git add` + commit en el padre |
-| `git submodule update --remote` trae `main` en vez de `dev` | Configura `.gitmodules` con `git submodule set-branch --branch dev <carpeta>` (ver sección 1) |
-
----
-
-## 7. Eliminar un submódulo
-
-Hazlo en una rama creada desde `dev`:
-
-```bash
-git submodule deinit -f <carpeta>
-git rm -f <carpeta>
-rm -rf .git/modules/<carpeta>
-git commit -m "Eliminar submódulo <carpeta>"
-git push
-```
+| Parte | Cuándo | Cómo |
+|---|---|---|
+| Frontend | Al actualizar `dev` | Amplify compila y publica |
+| Backend | Al actualizar `dev` o `main` | GitHub Actions pasa los tests, construye con SAM y actualiza la pila de CloudFormation |
